@@ -318,7 +318,7 @@ def estimate_rain_hours(
         # ss 4-10 jam → start jam 13-15 (makin cerah makin mundur)
         ss_norm   = max(0.0, min(1.0, (ss - 4.0) / 6.0))
         start_h   = int(round(13 + ss_norm * 2))
-        rain_type = "konvektif sore (BMKG)"
+        rain_type = "konvektif sore"
         peak_h    = start_h + 1
 
     end_h  = min(23, start_h + dur_h)

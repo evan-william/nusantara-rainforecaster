@@ -19,7 +19,7 @@ from utils.charts import (
     rain_probability_by_month, rainfall_bar, temp_band,
 )
 from utils.style import (
-    alert_banner, inject_css, kpi_grid,
+    inject_css, kpi_grid,
     topbar, weather_hero, week_strip,
 )
 
@@ -34,7 +34,6 @@ inject_css()
 # ── Session defaults ────────────────────────────────────────────────────────
 _DEFAULTS = {
     "tab":          "Forecast",
-    "sel_day_idx":  0,
     "df_feat":      None,
     "month_stats":  None,
     "trained_msg":  None,
@@ -137,22 +136,26 @@ def _infer(target_date: datetime.date) -> dict:
     return base
 
 
-def _verdict(prob: float, mm: float | None):
+def _verdict(prob: float):
     if prob >= 0.75:
-        return "Hujan Lebat", "#F87171", "⛈️", "alert-heavy", "Kemungkinan besar hujan lebat. Hindari bepergian."
+        return "Peluang hujan tinggi", "#38BDF8", "🌧️"
     if prob >= 0.5:
-        return "Akan Hujan", "#38BDF8", "🌧️", "alert-rain", "Siapkan payung sebelum keluar."
+        return "Peluang hujan sedang", "#38BDF8", "🌧️"
     if prob >= 0.3:
-        return "Mungkin Hujan", "#FDE047", "🌦️", "alert-maybe", "Ada kemungkinan hujan ringan."
-    return "Cerah", "#4ADE80", "☀️", "alert-clear", "Cuaca cerah. Nikmati harimu!"
+        return "Peluang hujan rendah", "#FDE047", "🌦️"
+    return "Peluang hujan sangat rendah", "#4ADE80", "☀️"
 
 
-def _intensity(mm: float | None, prob: float) -> str:
-    if mm and mm > 50: return "Sangat Lebat"
-    if mm and mm > 20: return "Lebat"
-    if mm and mm > 5:  return "Sedang"
-    if prob > 0.5:     return "Ringan"
-    return "Tidak ada"
+def _intensity(mm: float | None) -> str:
+    if mm is None:
+        return "Tidak tersedia"
+    if mm > 50:
+        return "Sangat lebat"
+    if mm > 20:
+        return "Lebat"
+    if mm > 5:
+        return "Sedang"
+    return "Ringan" if mm > 0 else "Tidak ada"
 
 
 def _run_forecast(target_date: datetime.date):
@@ -198,57 +201,25 @@ if st.session_state.tab == "Forecast":
         st.stop()
 
     today  = datetime.date.today()
-    # ── Mode selector ──────────────────────────────────────────────────────
-    st.markdown('<div class="sec-label">Mode Prediksi</div>', unsafe_allow_html=True)
+    st.header("Simulasi curah hujan")
+    st.caption("Estimasi model dari pola historis atau kondisi yang kamu masukkan.")
     mode = st.radio(
-        "mode", ["Smart Mode", "Manual Mode"],
-        horizontal=True, label_visibility="collapsed"
+        "Sumber masukan", ["Pola historis", "Kondisi manual"], horizontal=True,
     )
 
-    smart = "Smart" in mode
-
-    if smart:
-        # ── 7-day strip ──────────────────────────────────────────────────
-        st.markdown('<div class="sec-label">Pilih Tanggal</div>', unsafe_allow_html=True)
+    if mode == "Pola historis":
+        active_date = st.date_input("Tanggal simulasi", value=today)
 
         week_days = []
         for i in range(7):
             d = today + datetime.timedelta(days=i)
             try:
                 p, m, _, _ = _run_forecast(d)
-                week_days.append({"date": d, "prob": p, "mm": m})
             except Exception:
-                week_days.append({"date": d, "prob": 0.0, "mm": None})
+                p, m = None, None
+            week_days.append({"date": d, "prob": p, "mm": m})
 
-        # Render HTML strip (visual only)
-        week_strip(week_days, st.session_state.sel_day_idx)
-
-        # Clickable day selectors below strip
-        day_cols = st.columns(7)
-        for i, (col, d) in enumerate(zip(day_cols, week_days)):
-            with col:
-                lbl = d["date"].strftime("%d/%m")
-                if st.button(lbl, key=f"day_{i}", use_container_width=True):
-                    st.session_state.sel_day_idx = i
-                    st.rerun()
-
-        # Also allow arbitrary date
-        st.markdown('<div class="sec-label" style="margin-top:1rem">Atau Pilih Tanggal Lain</div>', unsafe_allow_html=True)
-        custom_col, _ = st.columns([1.5, 5])
-        with custom_col:
-            custom_date = st.date_input("Tanggal", value=today + datetime.timedelta(days=1),
-                label_visibility="collapsed")
-
-        # Determine active date: custom if changed, else selected day
-        sel_idx    = st.session_state.sel_day_idx
-        if sel_idx < len(week_days):
-            active_date = week_days[sel_idx]["date"]
-        else:
-            active_date = custom_date
-
-        # Use custom_date if user changed it away from "tomorrow"
-        if custom_date != today + datetime.timedelta(days=1):
-            active_date = custom_date
+        week_strip(week_days, (active_date - today).days)
 
         # ── Run prediction ────────────────────────────────────────────────
         try:
@@ -256,18 +227,16 @@ if st.session_state.tab == "Forecast":
         except Exception as e:
             st.error(f"Prediksi gagal: {e}"); st.stop()
 
-        verdict, color, icon, alert_cls, advice = _verdict(prob, mm)
-        intensity = _intensity(mm, prob)
+        verdict, color, icon = _verdict(prob)
+        intensity = _intensity(mm)
 
         # Hero card
         weather_hero(
-            date_str=active_date.strftime("%A, %d %B %Y"),
-            verdict=verdict, sub=f"Berdasarkan pola historis bulan {active_date.strftime('%B')}",
+            date_str=active_date.strftime("%d/%m/%Y"),
+            verdict=verdict, sub="Berdasarkan pola historis untuk tanggal ini",
             prob=prob, mm=mm, intensity=intensity,
             color=color, icon=icon, rain_window=hours,
         )
-
-        alert_banner(alert_cls, icon, advice)
 
         # Inferred values detail
         with st.expander("Detail nilai yang diestimasi dari data historis"):
@@ -316,6 +285,13 @@ if st.session_state.tab == "Forecast":
         if not go:
             st.stop()
 
+        if not tn <= tavg <= tx:
+            st.error("Suhu rata-rata harus berada di antara suhu minimum dan maksimum.")
+            st.stop()
+        if ff_avg < 0 or ff_x < ff_avg or not 0 <= ss <= 24:
+            st.error("Periksa durasi matahari (0–24 jam) dan urutan kecepatan angin.")
+            st.stop()
+
         feats = {"Tn": tn, "Tx": tx, "Tavg": tavg, "RH_avg": rh,
                  "ss": ss, "ff_x": ff_x, "ff_avg": ff_avg,
                  "RR_roll7": rr_r, "Tavg_roll7": tavg_r, "RH_avg_roll7": rh_r}
@@ -330,16 +306,15 @@ if st.session_state.tab == "Forecast":
             ss=ss,
             rh=rh,
         )
-        verdict, color, icon, alert_cls, advice = _verdict(prob, mm)
-        intensity = _intensity(mm, prob)
+        verdict, color, icon = _verdict(prob)
+        intensity = _intensity(mm)
 
         weather_hero(
-            date_str=target_date.strftime("%A, %d %B %Y"),
+            date_str=target_date.strftime("%d/%m/%Y"),
             verdict=verdict, sub="Berdasarkan input kondisi manual",
             prob=prob, mm=mm, intensity=intensity,
             color=color, icon=icon, rain_window=hours,
         )
-        alert_banner(alert_cls, icon, advice)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
