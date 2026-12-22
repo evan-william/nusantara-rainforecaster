@@ -572,18 +572,18 @@ def weather_hero(
     mm: float | None, intensity: str, color: str, icon: str,
     rain_window: dict
 ) -> None:
-    bar_pct = int(prob * 100)
-    mm_str  = f"{mm:.1f} mm" if mm else "— mm"
+    probability = f"{prob:.0%}"
+    mm_str  = f"{mm:.1f} mm" if mm is not None else "—"
 
     # Build hourly timeline (24 bars)
     bars_html = ""
     rain_start = int(rain_window.get("start", "99:00")[:2]) if rain_window.get("start") else 99
     rain_end   = int(rain_window.get("end", "00:00")[:2])   if rain_window.get("end")   else 0
-    rain_peak  = int(rain_window.get("peak", "00:00")[:2])  if rain_window.get("peak")  else 0
+    rain_peak  = int(rain_window["peak"][:2]) if rain_window.get("peak") else -1
 
     for h in range(24):
         in_rain = rain_start <= h < rain_end
-        is_peak = h == rain_peak
+        is_peak = in_rain and h == rain_peak
         if is_peak:
             height = 100
             bg = color
@@ -607,7 +607,7 @@ def weather_hero(
         <div class="hero-stats">
             <div class="hero-stat">
                 <div class="hero-stat-label">Probabilitas</div>
-                <div class="hero-stat-val">{bar_pct}%</div>
+                <div class="hero-stat-val">{probability}</div>
             </div>
             <div class="hero-stat">
                 <div class="hero-stat-label">Estimasi Volume</div>
@@ -620,7 +620,7 @@ def weather_hero(
         </div>
     </div>
     <div class="timeline-wrap">
-        <div class="timeline-title">Estimasi Waktu Hujan (24 Jam)</div>
+        <div class="timeline-title">Simulasi waktu hujan (24 jam)</div>
         <div class="timeline-bar">{bars_html}</div>
         <div class="timeline-labels">
             <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
@@ -636,16 +636,20 @@ def week_strip(days: list, selected_idx: int) -> None:
     for i, d in enumerate(days):
         p    = d["prob"]
         m    = d["mm"]
-        icon = "⛈️" if p >= 0.8 else ("🌧️" if p >= 0.65 else ("🌦️" if p >= 0.35 else "☀️"))
-        col  = "#38BDF8" if p >= 0.65 else ("#FDE047" if p >= 0.35 else "#4ADE80")
-        mm_s = f"{m:.0f}mm" if m else "—"
+        if p is None:
+            icon, col, probability = "—", "#94A3B8", "Tidak tersedia"
+        else:
+            icon = "🌧️" if p >= 0.65 else ("🌦️" if p >= 0.35 else "☀️")
+            col = "#38BDF8" if p >= 0.65 else ("#FDE047" if p >= 0.35 else "#4ADE80")
+            probability = f"{p:.0%}"
+        mm_s = f"{m:.0f} mm" if m is not None else "—"
         sel  = "selected" if i == selected_idx else ""
         tiles += f"""
         <div class="day-tile {sel}">
             <div class="day-tile-name">{day_names[d['date'].weekday()]}</div>
             <div class="day-tile-date">{d['date'].strftime('%d/%m')}</div>
             <div class="day-tile-icon">{icon}</div>
-            <div class="day-tile-prob" style="color:{col}">{p:.0%}</div>
+            <div class="day-tile-prob" style="color:{col}">{probability}</div>
             <div class="day-tile-mm">{mm_s}</div>
         </div>"""
     st.markdown(f'<div class="week-strip">{tiles}</div>', unsafe_allow_html=True)
